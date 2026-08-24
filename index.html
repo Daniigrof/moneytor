@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moneytor Dashboard</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115;
+    --card: #171a21;
+    --border: #2a2e37;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --accent: #4f8cff;
+    --spent: #ff6b6b;
+    --income: #51cf66;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 20px;
+  }
+  h1 { font-size: 1.4rem; font-weight: 600; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); margin-bottom: 32px; font-size: 0.9rem; }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    padding: 16px 40px;
+    font-size: 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  button:hover { opacity: 0.9; }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .result {
+    margin-top: 36px;
+    width: 100%;
+    max-width: 560px;
+    display: none;
+  }
+  .result.visible { display: block; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 16px;
+  }
+  .period { color: var(--muted); font-size: 0.85rem; margin-bottom: 12px; text-align: center; }
+  .spent-label { text-align: center; color: var(--muted); font-size: 0.9rem; margin-bottom: 4px; }
+  .spent-amount { text-align: center; font-size: 2.6rem; font-weight: 700; color: var(--spent); word-break: break-word; }
+  .stats { display: flex; justify-content: space-around; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .stat { text-align: center; }
+  .stat .value { font-size: 1.05rem; font-weight: 600; }
+  .stat .value.income { color: var(--income); }
+  .stat .label { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--card); }
+  td.amount.neg { color: var(--spent); }
+  td.amount.pos { color: var(--income); }
+  .error { color: var(--spent); text-align: center; padding: 8px; }
+  .empty { text-align: center; color: var(--muted); padding: 12px; }
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 14px;
+  }
+  .card-header .account {
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+  .card-header .account .type-badge {
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 0.75rem;
+    margin-left: 6px;
+  }
+  .card-header .card-spent {
+    color: var(--spent);
+    font-weight: 700;
+    font-size: 1.05rem;
+  }
+  .txns-wrap { max-height: 280px; overflow: auto; }
+  .bill-block { margin-bottom: 32px; }
+  .bill-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: 0 4px;
+  }
+  .bill-title .charge-date { font-weight: 600; font-size: 1rem; }
+  .bill-title .cycle-range { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .badge {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .badge.final { background: rgba(81, 207, 102, 0.15); color: var(--income); }
+  .badge.progress { background: rgba(255, 193, 7, 0.15); color: #ffc107; }
+</style>
+</head>
+<body>
+  <h1>Moneytor Dashboard</h1>
+  <div class="subtitle">Upcoming card charges &mdash; cycle closes the 9th, charged the 10th</div>
+  <button id="getCurrentBtn">Get Current</button>
+
+  <div class="result" id="result">
+    <div id="billsContainer"></div>
+  </div>
+
+<script>
+const btn = document.getElementById('getCurrentBtn');
+const result = document.getElementById('result');
+
+function fmt(n, currency) {
+  const sign = n < 0 ? '-' : '';
+  const num = Math.abs(n).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  return currency ? `${sign}${num} ${currency}` : `${sign}${num}`;
+}
+
+function showError(message) {
+  const container = document.getElementById('billsContainer');
+  container.innerHTML = '';
+  const div = document.createElement('div');
+  div.className = 'card error';
+  div.textContent = message;
+  container.appendChild(div);
+  result.classList.add('visible');
+}
+
+function buildStat(value, label, isIncome) {
+  const stat = document.createElement('div');
+  stat.className = 'stat';
+  const v = document.createElement('div');
+  v.className = 'value' + (isIncome ? ' income' : '');
+  v.textContent = value;
+  stat.appendChild(v);
+  const l = document.createElement('div');
+  l.className = 'label';
+  l.textContent = label;
+  stat.appendChild(l);
+  return stat;
+}
+
+function buildBillSection(bill) {
+  const section = document.createElement('div');
+  section.className = 'bill-block';
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'bill-title';
+
+  const left = document.createElement('div');
+  const chargeLabel = document.createElement('div');
+  chargeLabel.className = 'charge-date';
+  chargeLabel.textContent = `Charged ${bill.chargeDate}`;
+  left.appendChild(chargeLabel);
+  const rangeLabel = document.createElement('div');
+  rangeLabel.className = 'cycle-range';
+  rangeLabel.textContent = `Cycle: ${bill.cycleStart} → ${bill.cycleEnd}`;
+  left.appendChild(rangeLabel);
+  titleRow.appendChild(left);
+
+  const badge = document.createElement('span');
+  badge.className = 'badge ' + (bill.closed ? 'final' : 'progress');
+  badge.textContent = bill.closed ? 'Final' : 'In progress';
+  titleRow.appendChild(badge);
+
+  section.appendChild(titleRow);
+
+  const summaryCard = document.createElement('div');
+  summaryCard.className = 'card';
+
+  const spentLabel = document.createElement('div');
+  spentLabel.className = 'spent-label';
+  spentLabel.textContent = 'Total to be charged';
+  summaryCard.appendChild(spentLabel);
+
+  const spentAmount = document.createElement('div');
+  spentAmount.className = 'spent-amount';
+  spentAmount.textContent = fmt(bill.totalSpent, bill.currency);
+  summaryCard.appendChild(spentAmount);
+
+  const stats = document.createElement('div');
+  stats.className = 'stats';
+  stats.appendChild(buildStat(fmt(bill.totalIncome, bill.currency), 'Income', true));
+  stats.appendChild(buildStat(fmt(bill.netChange, bill.currency), 'Net', false));
+  stats.appendChild(buildStat(String(bill.transactionCount), 'Transactions', false));
+  summaryCard.appendChild(stats);
+
+  section.appendChild(summaryCard);
+
+  if (bill.cards.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'card empty';
+    empty.textContent = 'No charges in this cycle';
+    section.appendChild(empty);
+  } else {
+    for (const card of bill.cards) {
+      section.appendChild(buildCardSection(card, bill.currency));
+    }
+  }
+
+  return section;
+}
+
+function buildCardSection(card, currency) {
+  const wrap = document.createElement('div');
+  wrap.className = 'card';
+
+  const header = document.createElement('div');
+  header.className = 'card-header';
+
+  const account = document.createElement('div');
+  account.className = 'account';
+  account.textContent = card.accountNumber || 'Unknown account';
+  if (card.type) {
+    const badge = document.createElement('span');
+    badge.className = 'type-badge';
+    badge.textContent = card.type;
+    account.appendChild(badge);
+  }
+  header.appendChild(account);
+
+  const spentEl = document.createElement('div');
+  spentEl.className = 'card-spent';
+  spentEl.textContent = fmt(card.totalSpent, currency);
+  header.appendChild(spentEl);
+
+  wrap.appendChild(header);
+
+  const txnsWrap = document.createElement('div');
+  txnsWrap.className = 'txns-wrap';
+  const table = document.createElement('table');
+  table.innerHTML = '<thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Amount</th></tr></thead>';
+  const tbody = document.createElement('tbody');
+
+  for (const t of card.transactions) {
+    const tr = document.createElement('tr');
+
+    const tdDate = document.createElement('td');
+    tdDate.textContent = t.date || '';
+    tr.appendChild(tdDate);
+
+    const tdDesc = document.createElement('td');
+    tdDesc.textContent = t.description || '';
+    tr.appendChild(tdDesc);
+
+    const tdCat = document.createElement('td');
+    tdCat.textContent = t.category || '';
+    tr.appendChild(tdCat);
+
+    const tdAmt = document.createElement('td');
+    tdAmt.textContent = fmt(t.amount, t.currency);
+    tdAmt.className = 'amount ' + (t.amount < 0 ? 'neg' : 'pos');
+    tr.appendChild(tdAmt);
+
+    tbody.appendChild(tr);
+  }
+
+  table.appendChild(tbody);
+  txnsWrap.appendChild(table);
+  wrap.appendChild(txnsWrap);
+
+  return wrap;
+}
+
+btn.addEventListener('click', async () => {
+  btn.disabled = true;
+  btn.textContent = 'Loading...';
+  try {
+    const res = await fetch('/api/current');
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Request failed');
+
+    const container = document.getElementById('billsContainer');
+    container.innerHTML = '';
+    for (const bill of data.bills) {
+      container.appendChild(buildBillSection(bill));
+    }
+
+    result.classList.add('visible');
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Get Current';
+  }
+});
+</script>
+</body>
+</html>

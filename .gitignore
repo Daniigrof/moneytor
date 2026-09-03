@@ -1,3 +1,8 @@
+# WhatsApp bridge (Node.js) — session/credential state and deps, never commit
+whatsapp-bridge/auth/
+whatsapp-bridge/node_modules/
+whatsapp-bridge/bridge.log
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
